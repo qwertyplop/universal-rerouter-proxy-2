@@ -333,6 +333,7 @@ def proxy_request(path, query_string, headers_in, method, body):
     }
     clean_headers = {k: v for k, v in headers_in.items() if k.lower() not in excluded}
     clean_headers['User-Agent'] = 'Mozilla/5.0 (compatible; UniversalRerouter/2.0)'
+    clean_headers['Connection'] = 'close'
 
     json_body = None
     data_body = None
