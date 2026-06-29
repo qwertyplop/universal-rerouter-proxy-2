@@ -82,6 +82,35 @@ def _safe_json_parse(s):
         return None
 
 
+def _drop_top_level_fields(raw, fields):
+    if not fields or not raw:
+        return raw
+    if isinstance(raw, (bytes, bytearray)):
+        try:
+            text = bytes(raw).decode('utf-8', errors='replace')
+        except Exception:
+            return raw
+    else:
+        text = raw
+    try:
+        obj = json.loads(text)
+    except Exception:
+        return raw
+    if isinstance(obj, dict) and any(f in obj for f in fields):
+        obj = {k: v for k, v in obj.items() if k not in fields}
+        return json.dumps(obj, ensure_ascii=False).encode('utf-8')
+    return raw
+
+
+def _set_header_case_insensitive(headers, name, value):
+    lowered = name.lower()
+    for k in list(headers.keys()):
+        if k.lower() == lowered:
+            headers[k] = value
+            return
+    headers[name] = value
+
+
 def _new_log_state(method, path, query_string, is_stream, clean_headers, body_bytes, json_body):
     return {
         'id': _next_log_id(),
@@ -164,7 +193,7 @@ def _handle_logs_endpoint(method, query, headers_in):
 # ============================================================
 # Streaming proxy (uses http.client directly for chunked reads)
 # ============================================================
-def _streaming_proxy(target_url, method, body_bytes, clean_headers, log_state):
+def _streaming_proxy(target_url, method, body_bytes, clean_headers, log_state, drop_fields=None):
     parsed = urllib.parse.urlparse(target_url)
     conn = None
     try:
@@ -224,7 +253,7 @@ def _streaming_proxy(target_url, method, body_bytes, clean_headers, log_state):
                             collected.append(chunk[:remaining])
                             collected_bytes = LOG_BODY_MAX
                             body_truncated = True
-                    yield chunk
+                    yield _drop_top_level_fields(chunk, drop_fields)
             finally:
                 try:
                     conn.close()
@@ -293,6 +322,8 @@ def get_config(query):
             if isinstance(cfg, dict):
                 cfg.setdefault('mode', 'base')
                 cfg.setdefault('logsEnabled', True)
+                cfg.setdefault('request_overrides', {})
+                cfg.setdefault('response_drop_fields', [])
                 return cfg
         except Exception:
             pass
@@ -349,6 +380,9 @@ def proxy_request(path, query_string, headers_in, method, body):
                 for block in config.get('append_blocks', []):
                     messages.append({'role': block['role'], 'content': block['content']})
                 json_body['messages'] = messages
+            if isinstance(json_body, dict) and isinstance(config.get('request_overrides'), dict):
+                json_body = dict(json_body)
+                json_body.update(config['request_overrides'])
         except Exception:
             data_body = body.encode('utf-8') if isinstance(body, str) else body
 
@@ -386,7 +420,7 @@ def proxy_request(path, query_string, headers_in, method, body):
 
         if is_stream:
             try:
-                result = _streaming_proxy(target_url, method, body_bytes, clean_headers, log_state)
+                result = _streaming_proxy(target_url, method, body_bytes, clean_headers, log_state, config.get('response_drop_fields', []))
                 if log_state is not None:
                     original_iter = result['body_iter']
                     def _wrap_logged(it):
@@ -429,6 +463,7 @@ def proxy_request(path, query_string, headers_in, method, body):
                     log_state['responseHeaders'] = dict(resp_headers)
 
                 body_out = resp.read()
+                body_out = _drop_top_level_fields(body_out, config.get('response_drop_fields', []))
 
                 if log_state is not None:
                     log_state['bytesReceived'] = len(body_out)
@@ -538,9 +573,9 @@ def app(environ, start_response):
             result = proxy_request(path, query_string, headers_in, method, body_str)
 
         result_headers = dict(result.get('headers') or {})
-        result_headers.setdefault('Access-Control-Allow-Origin', '*')
-        result_headers.setdefault('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH')
-        result_headers.setdefault('Access-Control-Allow-Headers', '*')
+        _set_header_case_insensitive(result_headers, 'Access-Control-Allow-Origin', '*')
+        _set_header_case_insensitive(result_headers, 'Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH')
+        _set_header_case_insensitive(result_headers, 'Access-Control-Allow-Headers', '*')
 
         status_code = int(result.get('status', 200))
         status_text = STATUS_TEXT.get(status_code, 'OK')

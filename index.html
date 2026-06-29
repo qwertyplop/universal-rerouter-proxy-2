@@ -267,6 +267,22 @@
       </div>
     </section>
 
+    <!-- Request / Response transforms -->
+    <section id="transforms-section" class="hidden rounded-xl p-5 space-y-4 fade-in" style="background:#1a1b23; border:1px solid #2a2b38;">
+      <div class="flex items-center justify-between">
+        <label class="text-xs text-gray-400 uppercase tracking-widest" data-i18n="transforms_label"></label>
+      </div>
+      <p class="text-xs text-gray-500" data-i18n="transforms_hint"></p>
+      <div>
+        <p class="text-xs text-gray-500 mb-1.5" data-i18n="req_overrides_label"></p>
+        <textarea id="req-overrides" rows="3" placeholder="p=a" class="w-full rounded-lg px-3 py-2.5 text-sm text-white placeholder-gray-600 outline-none focus:ring-2" style="background:#0d0e14; border:1px solid #2a2b38;" oninput="updateOverrides(this.value)"></textarea>
+      </div>
+      <div>
+        <p class="text-xs text-gray-500 mb-1.5" data-i18n="res_drop_label"></p>
+        <textarea id="res-drops" rows="3" placeholder="p" class="w-full rounded-lg px-3 py-2.5 text-sm text-white placeholder-gray-600 outline-none focus:ring-2" style="background:#0d0e14; border:1px solid #2a2b38;" oninput="updateDrops(this.value)"></textarea>
+      </div>
+    </section>
+
     <!-- Generated URLs -->
     <section id="urls-section" class="hidden rounded-xl p-5 space-y-4" style="background:#1a1b23; border:1px solid #2a2b38;">
       <label class="text-xs text-gray-400 uppercase tracking-widest" data-i18n="urls_label"></label>
@@ -339,6 +355,16 @@
           <span class="toggle-slider"></span>
         </span>
       </label>
+      <label class="flex items-center justify-between gap-3 cursor-pointer">
+        <span class="flex items-center gap-2 text-xs" style="color:#9ca3af;">
+          <span class="w-1.5 h-1.5 rounded-full inline-block" style="background:#4b5563;"></span>
+          <span data-i18n="logs_auto_refresh_hint"></span>
+        </span>
+        <span class="toggle-switch">
+          <input type="checkbox" id="logs-auto-refresh-toggle" onchange="setLogsAutoRefresh(this.checked)" />
+          <span class="toggle-slider"></span>
+        </span>
+      </label>
       <div class="flex items-center gap-2 text-xs">
         <button onclick="fetchLogs()" class="px-2.5 py-1 rounded font-semibold transition-all hover:opacity-80" style="background:#1a1b23; border:1px solid #2a2b38; color:#9ca3af;" data-i18n="logs_refresh"></button>
         <button onclick="clearLogsServer()" class="px-2.5 py-1 rounded font-semibold transition-all hover:opacity-80" style="background:#1a1b23; border:1px solid #2a2b38; color:#9ca3af;" data-i18n="logs_clear"></button>
@@ -377,6 +403,10 @@
       full_blocks_desc:  "inject system / user / assistant messages at the start or end of every conversation.",
       full_nocode_title: "No-code editor",
       full_nocode_desc:  "build your prompt template visually, no editing code required.",
+      transforms_label:  "Request / Response",
+      transforms_hint:   "Add fields to outgoing requests or strip fields from incoming responses.",
+      req_overrides_label: "Request overrides (key=value, one per line)",
+      res_drop_label:    "Response drop fields (one field per line)",
       pm_label:          "Prompt Blocks",
       pm_add_prepend:    "+ Prepend",
       pm_add_append:     "+ Append",
@@ -412,6 +442,8 @@
       logs_refresh:      "↻ Refresh",
       logs_clear:        "Clear",
       logs_auto:         "Auto",
+      logs_auto_refresh: "Auto-refresh",
+      logs_auto_refresh_hint: "Auto-refresh logs",
       logs_empty:        "No requests logged yet.\nEnable logging above and make a request through the proxy URL.",
       logs_cleared:      "✓ Logs cleared",
       logs_footer:       "Logs live in server memory (max 200). Lost on cold start.",
@@ -439,6 +471,10 @@
       full_blocks_desc:  "инжектирует system / user / assistant сообщения в начало или конец каждого диалога.",
       full_nocode_title: "No-code редактор",
       full_nocode_desc:  "собери шаблон промпта визуально, без редактирования кода.",
+      transforms_label:  "Запрос / Ответ",
+      transforms_hint:   "Добавляй поля в исходящие запросы или вырезай поля из входящих ответов.",
+      req_overrides_label: "Переопределения запроса (key=value, с новой строки)",
+      res_drop_label:    "Поля ответа для удаления (с новой строки)",
       pm_label:          "Промпт блоки",
       pm_add_prepend:    "+ В начало",
       pm_add_append:     "+ В конец",
@@ -474,6 +510,8 @@
       logs_refresh:      "↻ Обновить",
       logs_clear:        "Очистить",
       logs_auto:         "Авто",
+      logs_auto_refresh: "Автообновление",
+      logs_auto_refresh_hint: "Автоматически обновлять логи",
       logs_empty:        "Запросов пока нет.\nВключи логирование выше и сделай запрос через URL прокси.",
       logs_cleared:      "✓ Логи очищены",
       logs_footer:       "Логи хранятся в памяти сервера (макс. 200). Теряются при холодном старте.",
@@ -488,6 +526,8 @@
   const LS_MODE   = 'rerouter_mode';
   const LS_BLOCKS = 'rerouter_blocks';
   const LS_LANG   = 'rerouter_lang';
+  const LS_REQ_OVERRIDES = 'rerouter_req_overrides';
+  const LS_RES_DROPS = 'rerouter_res_drops';
 
   let lang = localStorage.getItem(LS_LANG) || 'en';
 
@@ -496,6 +536,8 @@
     mode:     localStorage.getItem(LS_MODE)   || 'base',
     prependBlocks: [],
     appendBlocks:  [],
+    requestOverrides: JSON.parse(localStorage.getItem(LS_REQ_OVERRIDES) || '{}'),
+    responseDropFields: JSON.parse(localStorage.getItem(LS_RES_DROPS) || '[]'),
     unsavedChanges: false,
   };
 
@@ -551,7 +593,9 @@
     }
     setLogsEnabled(document.getElementById('logs-enabled-toggle').checked);
     saveBlocks();          // persist current blocks to localStorage
-    refreshUrls();         // re-generate URLs with latest blocks
+    localStorage.setItem(LS_REQ_OVERRIDES, JSON.stringify(state.requestOverrides || {}));
+    localStorage.setItem(LS_RES_DROPS, JSON.stringify(state.responseDropFields || []));
+    refreshUrls();         // re-generate URLs with latest config
     state.unsavedChanges = false;
     updateSaveButtonPulse();
     showToast(t('toast_saved'));
@@ -655,6 +699,34 @@
     if (field === 'role') renderBlocks();  // role changes the border colour, re-render
   }
 
+  function parseOverrides(text) {
+    const out = {};
+    for (const raw of text.split('\n')) {
+      const line = raw.trim();
+      if (!line) continue;
+      const eq = line.indexOf('=');
+      if (eq <= 0) continue;
+      out[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
+    }
+    return out;
+  }
+
+  function parseDrops(text) {
+    return text.split('\n').map(l => l.trim()).filter(Boolean);
+  }
+
+  function updateOverrides(value) {
+    state.requestOverrides = parseOverrides(value);
+    state.unsavedChanges = true;
+    updateSaveButtonPulse();
+  }
+
+  function updateDrops(value) {
+    state.responseDropFields = parseDrops(value);
+    state.unsavedChanges = true;
+    updateSaveButtonPulse();
+  }
+
   function renderBlockCard(b, group, i, total) {
     const isPre  = group === 'prepend';
     const arrow  = isPre ? '↑' : '↓';
@@ -718,7 +790,9 @@
   // URL Generation
   // ============================================================
   const LS_LOGS_ENABLED = 'rerouter_logs_enabled';
+  const LS_LOGS_AUTO = 'rerouter_logs_auto';
   state.logsEnabled = localStorage.getItem(LS_LOGS_ENABLED) === '1';
+  state.autoRefresh = localStorage.getItem(LS_LOGS_AUTO) === '1';
   state.logs = [];
   state.logsPanelOpen = false;
   state.expandedLogs = new Set();
@@ -728,7 +802,7 @@
   function startLogPolling() {
     stopLogPolling();
     logPollInterval = setInterval(() => {
-      if (state.logsEnabled && state.logsPanelOpen) {
+      if (state.logsEnabled && state.autoRefresh && state.logsPanelOpen) {
         fetchLogs();
       }
     }, 3000);
@@ -750,7 +824,14 @@
     if (btnDot) btnDot.style.background = color;
     if (enDot) enDot.style.background = color;
     if (!state.logsEnabled) stopLogPolling();
-    else if (state.logsPanelOpen) startLogPolling();
+    else if (state.logsPanelOpen && state.autoRefresh) startLogPolling();
+  }
+
+  function setLogsAutoRefresh(on) {
+    state.autoRefresh = !!on;
+    localStorage.setItem(LS_LOGS_AUTO, state.autoRefresh ? '1' : '0');
+    if (!state.autoRefresh) stopLogPolling();
+    else if (state.logsPanelOpen && state.logsEnabled) startLogPolling();
   }
 
   function toggleLogsPanel() {
@@ -767,7 +848,7 @@
       panel.classList.add('open');
       backdrop.classList.add('open');
       state.logsPanelOpen = true;
-      if (state.logsEnabled) startLogPolling();
+      if (state.logsEnabled && state.autoRefresh) startLogPolling();
       else stopLogPolling();
       fetchLogs();
     }
@@ -963,6 +1044,8 @@
       prepend_blocks: state.prependBlocks.map(mapBlock),
       append_blocks:  state.appendBlocks.map(mapBlock),
       logsEnabled:    !!state.logsEnabled,
+      request_overrides: state.requestOverrides || {},
+      response_drop_fields: state.responseDropFields || [],
     };
   }
 
@@ -1010,6 +1093,8 @@
      prependBlocks: state.prependBlocks,
      appendBlocks: state.appendBlocks,
      logsEnabled: !!state.logsEnabled,
+     requestOverrides: state.requestOverrides || {},
+     responseDropFields: state.responseDropFields || [],
    };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url  = URL.createObjectURL(blob);
@@ -1036,6 +1121,14 @@
         if (typeof data.logsEnabled === 'boolean') {
           state.logsEnabled = data.logsEnabled;
           localStorage.setItem(LS_LOGS_ENABLED, state.logsEnabled ? '1' : '0');
+        }
+        if (typeof data.requestOverrides === 'object' && data.requestOverrides !== null) {
+          state.requestOverrides = data.requestOverrides;
+          localStorage.setItem(LS_REQ_OVERRIDES, JSON.stringify(state.requestOverrides));
+        }
+        if (Array.isArray(data.responseDropFields)) {
+          state.responseDropFields = data.responseDropFields;
+          localStorage.setItem(LS_RES_DROPS, JSON.stringify(state.responseDropFields));
         }
 
         // v2 format: separate prependBlocks/appendBlocks
@@ -1088,25 +1181,32 @@
     const descBase = document.getElementById('desc-base');
     const descFull = document.getElementById('desc-full');
     const pm       = document.getElementById('prompt-manager');
+    const tx       = document.getElementById('transforms-section');
 
     if (state.mode === 'base') {
       btnBase.style.background = '#7c3aed'; btnBase.style.color = '#fff'; btnBase.style.borderColor = 'transparent';
       btnFull.style.background = 'transparent'; btnFull.style.color = '#9ca3af'; btnFull.style.borderColor = '#2a2b38';
       descBase.classList.remove('hidden'); descFull.classList.add('hidden');
       pm.classList.add('hidden');
+      if (tx) tx.classList.add('hidden');
     } else {
       btnFull.style.background = '#7c3aed'; btnFull.style.color = '#fff'; btnFull.style.borderColor = 'transparent';
       btnBase.style.background = 'transparent'; btnBase.style.color = '#9ca3af'; btnBase.style.borderColor = '#2a2b38';
       descFull.classList.remove('hidden'); descBase.classList.add('hidden');
       pm.classList.remove('hidden');
       pm.classList.add('fade-in');
+      if (tx) tx.classList.remove('hidden');
       renderBlocks();
-        }
+      const reqOvr = document.getElementById('req-overrides');
+      const resDrp = document.getElementById('res-drops');
+      if (reqOvr) reqOvr.value = Object.entries(state.requestOverrides || {}).map(([k, v]) => `${k}=${v}`).join('\n');
+      if (resDrp) resDrp.value = (state.responseDropFields || []).join('\n');
+    }
 
-        // Apply translations after mode / URL / blocks change
-        applyTranslations();
-        updateLogsCount();
-      }
+    // Apply translations after mode / URL / blocks change
+    applyTranslations();
+    updateLogsCount();
+  }
 
   // ============================================================
   // Init
@@ -1119,6 +1219,9 @@
     const tgl = document.getElementById('logs-enabled-toggle');
     if (tgl) tgl.checked = state.logsEnabled;
     setLogsEnabled(state.logsEnabled);
+    const autoTgl = document.getElementById('logs-auto-refresh-toggle');
+    if (autoTgl) autoTgl.checked = state.autoRefresh;
+    setLogsAutoRefresh(state.autoRefresh);
     updateLogsCount();
   });
   </script>
